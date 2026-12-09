@@ -490,6 +490,47 @@ h1, h2, .epithet, .lucky-num, .sign-card h2 {
 }
 
 /* ---- 出生年份 · 生肖 ---- */
+
+.birth-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.85rem;
+  margin: 1rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.86rem;
+  line-height: 1.6;
+  letter-spacing: 0.02em;
+}
+
+.birth-strip-animal {
+  color: var(--gold);
+  font-family: var(--serif);
+  font-size: 0.98rem;
+  letter-spacing: 0.06em;
+}
+
+.birth-jump {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--ink-soft);
+  font: inherit;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid rgba(228, 211, 176, 0.35);
+  cursor: pointer;
+}
+
+.birth-jump:hover,
+.birth-jump:focus-visible {
+  color: var(--gold);
+}
+
+#birth-year {
+  scroll-margin-top: calc(var(--sticky-top, 64px) + 5.2rem);
+}
+
 .birth {
   margin: 1.3rem 0 0.4rem;
   padding: 1.05rem 1.1rem 1.1rem;

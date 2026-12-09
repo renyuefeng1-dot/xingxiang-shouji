@@ -496,7 +496,7 @@
 
   function paintHome() {
     var cards = SIGNS.map(function (sign) {
-      return '<a class="sign-card" href="#/' + sign.id + '" style="--accent:' + esc(sign.accent) + '">' +
+      return '<a class="sign-card" href="#/' + sign.id + birthQueryOfRoute() + '" style="--accent:' + esc(sign.accent) + '">' +
         glyph(sign) +
         '<div class="card-top"><span class="chip">' + esc(sign.element) + "</span>" +
         '<span class="en-name">' + esc(sign.en) + "</span></div>" +
@@ -559,15 +559,25 @@
     };
   }
 
+  function birthQueryOfRoute() {
+    return birthQuery(current && current.birth ? current.birth : null);
+  }
+
+  function birthStripHtml(sign, routeBirth) {
+    var profile = birthMatchesSign(sign, routeBirth) ? birthProfile(routeBirth) : null;
+    if (!profile) return "";
+    var lunarText = LUNAR.cnYear(profile.lunar.y) + "年" + LUNAR.lunarMonthLabel(profile.lunar.m, profile.lunar.leap) + LUNAR.lunarDayLabel(profile.lunar.d);
+    return '<p class="birth-strip">' +
+      '<span class="birth-strip-animal">属' + esc(profile.animal) + " · " + esc(profile.ganzhi) + "年</span>" +
+      '<span>公历 ' + esc(profile.solar.y + "年" + profile.solar.m + "月" + profile.solar.d + "日") + "</span>" +
+      '<span>农历 ' + esc(lunarText) + "</span>" +
+      '<button type="button" class="birth-jump" data-birth-jump>看出生年份差异</button>' +
+    "</p>";
+  }
+
   function birthBlockHtml(sign, routeBirth) {
     var profile = birthMatchesSign(sign, routeBirth) ? birthProfile(routeBirth) : null;
-    if (!profile) {
-      return '<aside class="birth birth-empty" aria-label="出生年份与生肖">' +
-        '<p class="birth-k">出生年份 · 生肖</p>' +
-        '<p class="birth-hint">这里是' + esc(sign.name) + '的通用内容。回到首页，在「按生日查找」里填上出生年月日（公历或农历都可以），就能看到出生年份和生肖带来的性格与运势差异。</p>' +
-        '<a class="birth-link" href="#/">回首页按生日查找</a>' +
-      "</aside>";
-    }
+    if (!profile) return "";
     var pair = pairContent(sign, profile.animal) || {};
     var boundary = profile.beforeNewYear
       ? "这一天在农历" + LUNAR.cnYear(profile.lunar.y + 1) + "年正月初一之前，所以生肖按农历" + LUNAR.cnYear(profile.lunar.y) + "年算，属" + profile.animal + "。"
@@ -575,7 +585,7 @@
     return '<section class="birth" id="birth-year" aria-labelledby="birth-title">' +
       '<div class="birth-head">' +
         '<p class="birth-k" id="birth-title">出生年份 · 生肖</p>' +
-        '<a class="birth-edit" href="#/">换个生日</a>' +
+        '<a class="birth-edit" href="#/' + birthQueryOfRoute() + '">换个生日</a>' +
       "</div>" +
       '<dl class="birth-facts">' +
         '<div class="birth-fact"><dt>公历生日</dt><dd>' + esc(profile.solar.y + "年" + profile.solar.m + "月" + profile.solar.d + "日") + "</dd></div>" +
@@ -627,7 +637,7 @@
     var next = SIGNS[(index + 1) % SIGNS.length];
     main.innerHTML =
       '<div class="wrap"><article class="detail" style="--accent:' + esc(sign.accent) + '">' +
-        '<p class="crumb"><a href="#/">返回星图</a></p>' +
+        '<p class="crumb"><a href="#/' + birthQueryOfRoute() + '">返回星图</a></p>' +
         '<header class="sign-hero">' +
           glyph(sign) +
           '<div class="meta-row"><span class="en-name">' + esc(sign.en) + "</span><span>" + esc(sign.dates) + "</span><span>" + esc(sign.element) + " · 传统守护 " + esc(sign.ruler) + "</span></div>" +
@@ -640,16 +650,18 @@
           '<div class="lucky-item"><span class="lucky-num">' + esc(sign.luckyNumber) + '</span><span class="k">幸运数字</span></div>' +
           '<div class="lucky-advice"><span class="k">开运建议</span><p>' + esc(sign.luckyAdvice) + "</p></div>" +
         "</section>" +
-        birthBlockHtml(sign, currentBirth) +
+        birthStripHtml(sign, currentBirth) +
         '<div class="tablist-wrap">' + tabsHtml(sign, catId) + "</div>" +
         '<div id="panel-slot">' + panelHtml(sign, catId) + "</div>" +
+        birthBlockHtml(sign, currentBirth) +
         '<nav class="pager" aria-label="相邻星座">' +
-          '<a href="#/' + prev.id + "/" + catId + '"><span>上一星座</span><strong>' + esc(prev.name) + "</strong></a>" +
-          '<a href="#/' + next.id + "/" + catId + '"><span>下一星座</span><strong>' + esc(next.name) + "</strong></a>" +
+          '<a href="#/' + prev.id + "/" + catId + birthQueryOfRoute() + '"><span>上一星座</span><strong>' + esc(prev.name) + "</strong></a>" +
+          '<a href="#/' + next.id + "/" + catId + birthQueryOfRoute() + '"><span>下一星座</span><strong>' + esc(next.name) + "</strong></a>" +
         "</nav>" +
       "</article></div>";
     bindTabs(sign);
     bindToc();
+    bindBirthJump();
     rise();
     requestAnimationFrame(function () { centerActiveTab(false); });
   }
@@ -660,7 +672,7 @@
     list.addEventListener("click", function (event) {
       var button = event.target.closest("button[data-cat]");
       if (!button) return;
-      location.hash = "#/" + sign.id + "/" + button.getAttribute("data-cat") + birthQuery(currentBirth);
+      location.hash = "#/" + sign.id + "/" + button.getAttribute("data-cat") + birthQueryOfRoute();
     });
     list.addEventListener("keydown", function (event) {
       var keys = ["ArrowRight", "ArrowLeft", "Home", "End"];
@@ -674,8 +686,24 @@
       if (event.key === "Home") index = 0;
       if (event.key === "End") index = buttons.length - 1;
       buttons[index].focus();
-      location.hash = "#/" + sign.id + "/" + buttons[index].getAttribute("data-cat") + birthQuery(currentBirth);
+      location.hash = "#/" + sign.id + "/" + buttons[index].getAttribute("data-cat") + birthQueryOfRoute();
     });
+  }
+
+  function bindBirthJump() {
+    if (!main || main.getAttribute("data-birth-jump-bound")) return;
+    main.setAttribute("data-birth-jump-bound", "1");
+    main.addEventListener("click", function (event) {
+      var btn = event.target.closest("[data-birth-jump]");
+      if (!btn) return;
+      var target = document.getElementById("birth-year");
+      if (target) target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+    });
+  }
+
+  function syncBrandHome() {
+    var brand = document.querySelector(".brand");
+    if (brand) brand.setAttribute("href", "#/" + birthQueryOfRoute());
   }
 
   function bindToc() {
@@ -708,8 +736,9 @@
       var index = signIndex(sign.id);
       var prev = SIGNS[(index + SIGNS.length - 1) % SIGNS.length];
       var next = SIGNS[(index + 1) % SIGNS.length];
-      pager[0].setAttribute("href", "#/" + prev.id + "/" + catId);
-      pager[1].setAttribute("href", "#/" + next.id + "/" + catId);
+      var keepBirth = birthQueryOfRoute();
+      pager[0].setAttribute("href", "#/" + prev.id + "/" + catId + keepBirth);
+      pager[1].setAttribute("href", "#/" + next.id + "/" + catId + keepBirth);
     }
     centerActiveTab(true);
   }
@@ -740,7 +769,7 @@
     var currentLink = null;
     for (var i = 0; i < links.length; i++) {
       var id = links[i].getAttribute("data-id");
-      var keep = onSign && id === route.id ? birthQuery(route.birth) : "";
+      var keep = birthQuery(route.birth);
       links[i].setAttribute("href", (onSign ? "#/" + id + "/" + route.cat : "#/" + id) + keep);
       if (onSign && id === route.id) {
         links[i].setAttribute("aria-current", "page");
@@ -797,6 +826,7 @@
     if (next.view === "home") paintHome();
     else paintSign(byId(next.id), next.cat);
     syncSignNav(next);
+    syncBrandHome();
     if (booted) {
       window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
     }
