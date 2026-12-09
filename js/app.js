@@ -1,6 +1,7 @@
 (function () {
   var SIGNS = window.ZODIAC_SIGNS || [];
   var CATS = [
+    { id: "personality", label: "性格特征", title: "性格特征", dek: "本质、优点与盲点，以及爱与工作里的你" },
     { id: "overview", label: "综合", title: "综合运势", dek: "气质、节奏，与眼下可以轻轻握住的事" },
     { id: "y2026", label: "今年 2026", title: "今年运势", dek: "二〇二六 · 把力气用在真正要走的路上" },
     { id: "y2027", label: "明年 2027", title: "明年运势", dek: "二〇二七 · 让已经开始的事长出形状" },
@@ -49,7 +50,7 @@
     if (!parts.length) return { view: "home" };
     var sign = byId(parts[0]);
     if (!sign) return { view: "home" };
-    var cat = "overview";
+    var cat = CATS[0].id;
     if (parts[1]) {
       for (var i = 0; i < CATS.length; i++) if (CATS[i].id === parts[1]) cat = parts[1];
     }
@@ -91,19 +92,63 @@
     return parts.join("");
   }
 
+  function slug(i) {
+    return "sec-" + i;
+  }
+
+  function listHtml(items, cls) {
+    return '<ul' + (cls ? ' class="' + cls + '"' : "") + ">" + items.map(function (item) {
+      if (item && typeof item === "object") {
+        return "<li>" + (item.t ? '<strong class="li-title">' + esc(item.t) + "</strong>" : "") + esc(item.d || "") + "</li>";
+      }
+      return "<li>" + esc(item) + "</li>";
+    }).join("") + "</ul>";
+  }
+
   function blocksHtml(blocks) {
     var seenP = false;
+    var headingIndex = 0;
     return (blocks || []).map(function (block) {
       if (block.p) {
         var cls = seenP ? "" : ' class="lede"';
         seenP = true;
         return "<p" + cls + ">" + esc(block.p) + "</p>";
       }
-      if (block.ul) {
-        return "<ul>" + block.ul.map(function (item) { return "<li>" + esc(item) + "</li>"; }).join("") + "</ul>";
+      if (block.ul) return listHtml(block.ul);
+      if (block.h) {
+        headingIndex += 1;
+        return '<h3 class="sub" id="' + slug(headingIndex) + '"><span class="sub-mark" aria-hidden="true"></span>' + esc(block.h) + "</h3>";
+      }
+      if (block.facts) {
+        return '<dl class="facts">' + block.facts.map(function (f) {
+          return '<div class="fact"><dt>' + esc(f.k) + "</dt><dd>" + esc(f.v) + "</dd></div>";
+        }).join("") + "</dl>";
+      }
+      if (block.duo) {
+        return '<div class="duo">' + block.duo.map(function (col) {
+          return '<section class="duo-col duo-' + esc(col.tone || "light") + '"><h4>' + esc(col.title) + "</h4>" + listHtml(col.items || []) + "</section>";
+        }).join("") + "</div>";
+      }
+      if (block.kw) {
+        return '<ul class="keywords" aria-label="性格关键词">' + block.kw.map(function (w) { return "<li>" + esc(w) + "</li>"; }).join("") + "</ul>";
+      }
+      if (block.quote) {
+        return '<blockquote class="quote"><p>' + esc(block.quote) + "</p></blockquote>";
+      }
+      if (block.note) {
+        return '<p class="note">' + esc(block.note) + "</p>";
       }
       return "";
     }).join("");
+  }
+
+  function tocHtml(blocks) {
+    var heads = (blocks || []).filter(function (b) { return b.h; });
+    if (heads.length < 3) return "";
+    return '<nav class="toc" aria-label="本篇小节"><span class="toc-label">本篇</span>' +
+      heads.map(function (b, i) {
+        return '<button type="button" data-sec="' + slug(i + 1) + '">' + esc(b.h) + "</button>";
+      }).join("") + "</nav>";
   }
 
   function titleFor(route) {
@@ -220,6 +265,7 @@
     return '<article class="panel enter" id="panel" role="tabpanel" tabindex="0" aria-labelledby="tab-' + cat.id + '">' +
       "<h2>" + esc(cat.title) + "</h2>" +
       '<p class="dek">' + esc(cat.dek) + "</p>" +
+      tocHtml(data) +
       blocksHtml(data) + extra +
       "</article>";
   }
@@ -260,6 +306,7 @@
         "</nav>" +
       "</article></div>";
     bindTabs(sign);
+    bindToc();
     rise();
     requestAnimationFrame(function () { centerActiveTab(false); });
   }
@@ -285,6 +332,18 @@
       if (event.key === "End") index = buttons.length - 1;
       buttons[index].focus();
       location.hash = "#/" + sign.id + "/" + buttons[index].getAttribute("data-cat");
+    });
+  }
+
+  function bindToc() {
+    var toc = document.getElementById("panel-slot");
+    if (!toc || toc.getAttribute("data-toc-bound")) return;
+    toc.setAttribute("data-toc-bound", "1");
+    toc.addEventListener("click", function (event) {
+      var link = event.target.closest("button[data-sec]");
+      if (!link) return;
+      var target = document.getElementById(link.getAttribute("data-sec"));
+      if (target) target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
     });
   }
 
