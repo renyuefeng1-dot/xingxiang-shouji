@@ -8,7 +8,7 @@
   <meta name="description" content="星象手记：十二星座的性格特征、综合、二〇二六、二〇二七、爱情、事业、财运与健康运势。娱乐参考，并非科学预测，请理性看待。">
   <title>星象手记 · 十二星座</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=20261209lunar3">
+  <link rel="stylesheet" href="css/styles.css?v=20261209lunar4">
 </head>
 <body>
   <a class="skip" href="#main">跳到正文</a>
@@ -24,7 +24,10 @@
         </svg>
         <span>星象手记</span>
       </a>
-      <p class="brand-note">娱乐参考 · 请理性看待</p>
+      <div class="bar-end">
+        <p class="brand-note">娱乐参考 · 请理性看待</p>
+        <a class="back-forum" href="/#discover" data-forum-back>‹ 返回炉边</a>
+      </div>
     </div>
     <nav id="sign-nav" class="sign-nav" hidden aria-label="切换星座"></nav>
   </header>
@@ -42,18 +45,27 @@
     <div class="wrap footer-inner">
       <p class="disclaimer">本站文字只供娱乐与自我观照，并非科学预测，也不能代替医疗、法律、财务或情感方面的专业意见。星座说的是一种象征和倾向，不是对人生的判决。请理性看待；重要的决定，交给现实里的信息和你自己的判断。身体若有不适，请寻求专业医疗帮助。</p>
       <p class="colophon">日期按热带黄道的常见月日划分，交界前后可参照相邻星座。本地阅读，无账号，无付费，无追踪。</p>
+      <p class="footer-back"><a class="back-forum" href="/#discover" data-forum-back>‹ 返回炉边</a></p>
     </div>
   </footer>
 
-  <script src="js/signs-1.js?v=20261209lunar3"></script>
-  <script src="js/signs-2.js?v=20261209lunar3"></script>
-  <script src="js/signs-3.js?v=20261209lunar3"></script>
-  <script src="js/signs-4.js?v=20261209lunar3"></script>
-  <script src="js/personality.js?v=20261209lunar3"></script>
-  <script src="js/expand.js?v=20261209lunar3"></script>
-  <script src="js/lunar.js?v=20261209lunar3"></script>
-  <script src="js/zodiac-year.js?v=20261209lunar3"></script>
-  <script src="js/zodiac-pairs.js?v=20261209lunar3"></script>
-  <script src="js/app.js?v=20261209lunar3"></script>
+  <script src="js/signs-1.js?v=20261209lunar4"></script>
+  <script src="js/signs-2.js?v=20261209lunar4"></script>
+  <script src="js/signs-3.js?v=20261209lunar4"></script>
+  <script src="js/signs-4.js?v=20261209lunar4"></script>
+  <script src="js/personality.js?v=20261209lunar4"></script>
+  <script src="js/expand.js?v=20261209lunar4"></script>
+  <script src="js/lunar.js?v=20261209lunar4"></script>
+  <script src="js/zodiac-year.js?v=20261209lunar4"></script>
+  <script src="js/zodiac-pairs.js?v=20261209lunar4"></script>
+  <script src="js/app.js?v=20261209lunar4"></script>
+  <script>
+    /* 「返回炉边」：在 forum.lubian.site 下用 /#discover；在 GitHub Pages 等其他地址下用论坛的绝对地址。 */
+    (function () {
+      if (location.hostname === "forum.lubian.site") return;
+      var links = document.querySelectorAll("[data-forum-back]");
+      for (var i = 0; i < links.length; i++) links[i].setAttribute("href", "https://forum.lubian.site/#discover");
+    })();
+  </script>
 </body>
 </html>
