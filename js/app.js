@@ -12,11 +12,15 @@
     { id: "month", label: "十二月", title: "本月运势", dek: "二〇二六年十二月 · 岁末宜收，冬至在望" }
   ];
 
+  var LUNAR = window.XingxiangLunar || null;
+  var BIRTH_YEAR = window.XINGXIANG_BIRTH_YEAR || null;
+
   var main = document.getElementById("main");
   var signNav = document.getElementById("sign-nav");
   var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var booted = false;
   var current = null;
+  var currentBirth = null;
 
   if (!SIGNS.length) {
     main.innerHTML = '<div class="wrap noscript"><h1>星象手记</h1><p>内容没有载入。请确认 js 目录与本页放在一起，然后重新打开。</p></div>';
@@ -46,15 +50,36 @@
     } catch (e) {
       raw = "/";
     }
+    var query = "";
+    var qi = raw.indexOf("?");
+    if (qi !== -1) {
+      query = raw.slice(qi + 1);
+      raw = raw.slice(0, qi);
+    }
+    var birth = null;
+    var bm = /(?:^|&)b=(\d{4})-(\d{2})-(\d{2})(?:&|$)/.exec(query);
+    if (bm && LUNAR) {
+      var by = Number(bm[1]), bmo = Number(bm[2]), bd = Number(bm[3]);
+      if (LUNAR.isValidSolar(by, bmo, bd)) birth = { y: by, m: bmo, d: bd };
+    }
     var parts = raw.split("/").filter(Boolean);
-    if (!parts.length) return { view: "home" };
+    if (!parts.length) return { view: "home", birth: birth };
     var sign = byId(parts[0]);
-    if (!sign) return { view: "home" };
+    if (!sign) return { view: "home", birth: birth };
     var cat = CATS[0].id;
     if (parts[1]) {
       for (var i = 0; i < CATS.length; i++) if (CATS[i].id === parts[1]) cat = parts[1];
     }
-    return { view: "sign", id: sign.id, cat: cat };
+    return { view: "sign", id: sign.id, cat: cat, birth: birth };
+  }
+
+  function birthQuery(birth) {
+    if (!birth) return "";
+    return "?b=" + birth.y + "-" + pad2(birth.m) + "-" + pad2(birth.d);
+  }
+
+  function pad2(n) {
+    return (n < 10 ? "0" : "") + n;
   }
 
   function catMeta(id) {
@@ -158,7 +183,278 @@
     return sign.name + " · " + cat.title + " · 星象手记";
   }
 
-  function monthOptions(selected) {
+  /* ---- 按生日查找：公历 / 农历 ---- */
+  var finderState = null;
+
+  function todaySolar() {
+    var now = new Date();
+    var t = { y: now.getFullYear(), m: now.getMonth() + 1, d: now.getDate() };
+    if (!LUNAR || !LUNAR.isValidSolar(t.y, t.m, t.d)) return { y: 2026, m: 12, d: 9 };
+    return t;
+  }
+
+  function sameSolar(a, b) {
+    return !!a && !!b && a.y === b.y && a.m === b.m && a.d === b.d;
+  }
+
+  function ensureFinderState() {
+    if (finderState) return finderState;
+    var solar = todaySolar();
+    finderState = { cal: "solar", solar: solar, lunar: LUNAR ? LUNAR.solarToLunar(solar.y, solar.m, solar.d) : null };
+    return finderState;
+  }
+
+  function optionsHtml(items, selected) {
+    return items.map(function (item) {
+      return '<option value="' + esc(item.v) + '"' + (String(item.v) === String(selected) ? " selected" : "") + ">" + esc(item.t) + "</option>";
+    }).join("");
+  }
+
+  function solarYearItems() {
+    var items = [];
+    for (var y = 1900; y <= 2100; y++) items.push({ v: y, t: y + " 年" });
+    // 农历 2100 年腊月落在公历 2101 年 1 月，切换时需要能显示
+    if (finderState && finderState.solar && finderState.solar.y === 2101) items.push({ v: 2101, t: "2101 年" });
+    return items;
+  }
+
+  function lunarYearItems() {
+    var items = [];
+    // 公历 1900 年 1 月 1 日至 30 日属农历一八九九年腊月，切换时需要能显示
+    if (finderState && finderState.lunar && finderState.lunar.y === 1899) items.push({ v: 1899, t: LUNAR.cnYear(1899) });
+    for (var y = 1900; y <= 2100; y++) items.push({ v: y, t: LUNAR.cnYear(y) });
+    return items;
+  }
+
+  function solarMonthItems() {
+    var items = [];
+    for (var m = 1; m <= 12; m++) items.push({ v: m, t: m + " 月" });
+    return items;
+  }
+
+  function solarDayItems(y, m) {
+    var max = LUNAR.solarDaysInMonth(y, m);
+    var items = [];
+    for (var d = 1; d <= max; d++) items.push({ v: d, t: d + " 日" });
+    return items;
+  }
+
+  function lunarMonthKey(m, leap) {
+    return (leap ? "L" : "") + m;
+  }
+
+  function parseLunarMonthKey(v) {
+    var str = String(v || "");
+    var leap = str.charAt(0) === "L";
+    return { month: Number(leap ? str.slice(1) : str), leap: leap };
+  }
+
+  function lunarMonthItems(y) {
+    return LUNAR.monthsOf(y).map(function (mo) {
+      return { v: lunarMonthKey(mo.month, mo.leap), t: mo.label };
+    });
+  }
+
+  function lunarDayItems(y, m, leap) {
+    var max = LUNAR.lunarMonthDays(y, m, leap);
+    var items = [];
+    for (var d = 1; d <= max; d++) items.push({ v: d, t: LUNAR.lunarDayLabel(d) });
+    return items;
+  }
+
+  function finderHtml() {
+    if (!LUNAR) {
+      return '<form class="finder" id="finder"><fieldset><legend>按生日查找</legend>' +
+        '<div class="finder-row"><label>月份<select id="birth-month" name="month"></select></label>' +
+        '<label>日期<select id="birth-day" name="day"></select></label>' +
+        '<button type="submit">打开这个星座</button></div></fieldset></form>';
+    }
+    return '<form class="finder" id="finder" novalidate>' +
+      '<fieldset>' +
+        '<div class="finder-head">' +
+          '<legend>按生日查找</legend>' +
+          '<div class="cal-switch" role="radiogroup" aria-label="选择公历或农历">' +
+            '<span class="cal-thumb" aria-hidden="true"></span>' +
+            '<button type="button" class="cal-opt" role="radio" data-cal="solar" aria-checked="true" tabindex="0">公历</button>' +
+            '<button type="button" class="cal-opt" role="radio" data-cal="lunar" aria-checked="false" tabindex="-1">农历</button>' +
+          "</div>" +
+        "</div>" +
+        '<div class="finder-row">' +
+          '<label class="finder-field field-year"><span class="finder-k" id="k-year">年份</span><select id="birth-year" name="year" aria-labelledby="k-year"></select></label>' +
+          '<label class="finder-field field-month"><span class="finder-k" id="k-month">月份</span><select id="birth-month" name="month" aria-labelledby="k-month"></select></label>' +
+          '<label class="finder-field field-day"><span class="finder-k" id="k-day">日期</span><select id="birth-day" name="day" aria-labelledby="k-day"></select></label>' +
+          '<button type="submit" class="finder-go">打开这个星座</button>' +
+        "</div>" +
+        '<p class="finder-echo" id="finder-echo" aria-live="polite"></p>' +
+        '<p class="finder-zodiac" id="finder-zodiac"></p>' +
+      "</fieldset>" +
+    "</form>";
+  }
+
+  function paintFinderControls(note) {
+    var st = finderState;
+    var yearSel = document.getElementById("birth-year");
+    var monthSel = document.getElementById("birth-month");
+    var daySel = document.getElementById("birth-day");
+    if (!yearSel) return;
+    var lunarMode = st.cal === "lunar";
+    document.getElementById("k-year").textContent = lunarMode ? "农历年" : "年份";
+    document.getElementById("k-month").textContent = lunarMode ? "农历月" : "月份";
+    document.getElementById("k-day").textContent = lunarMode ? "农历日" : "日期";
+    if (lunarMode) {
+      var l = st.lunar;
+      yearSel.innerHTML = optionsHtml(lunarYearItems(), l.y);
+      monthSel.innerHTML = optionsHtml(lunarMonthItems(l.y), lunarMonthKey(l.m, l.leap));
+      daySel.innerHTML = optionsHtml(lunarDayItems(l.y, l.m, l.leap), l.d);
+    } else {
+      var so = st.solar;
+      yearSel.innerHTML = optionsHtml(solarYearItems(), so.y);
+      monthSel.innerHTML = optionsHtml(solarMonthItems(), so.m);
+      daySel.innerHTML = optionsHtml(solarDayItems(so.y, so.m), so.d);
+    }
+    var opts = document.querySelectorAll("#finder .cal-opt");
+    for (var i = 0; i < opts.length; i++) {
+      var on = opts[i].getAttribute("data-cal") === st.cal;
+      opts[i].setAttribute("aria-checked", on ? "true" : "false");
+      opts[i].tabIndex = on ? 0 : -1;
+    }
+    var sw = document.querySelector("#finder .cal-switch");
+    if (sw) sw.setAttribute("data-active", st.cal);
+    paintFinderEcho(note);
+  }
+
+  function paintFinderEcho(note) {
+    var st = finderState;
+    var echo = document.getElementById("finder-echo");
+    var zodiac = document.getElementById("finder-zodiac");
+    if (!echo || !zodiac) return;
+    var solarText = LUNAR.formatSolar(st.solar);
+    var lunarText = LUNAR.formatLunar(st.lunar);
+    var animal = st.lunar ? LUNAR.zodiacOf(st.lunar.y) : "";
+    echo.innerHTML = '<span class="echo-part' + (st.cal === "solar" ? " is-active" : "") + '">' + esc(solarText) + "</span>" +
+      '<span class="echo-dot" aria-hidden="true">·</span>' +
+      '<span class="echo-part' + (st.cal === "lunar" ? " is-active" : "") + '">' + esc(lunarText) + "</span>" +
+      (animal ? '<span class="echo-dot" aria-hidden="true">·</span><span class="echo-part">属' + esc(animal) + "</span>" : "");
+    var text = note || "";
+    if (!text && st.lunar) {
+      text = "生肖按农历年算，以农历正月初一为界。";
+      if (st.solar.y !== st.lunar.y) {
+        text = "这一天在农历" + LUNAR.cnYear(st.lunar.y + 1) + "年正月初一之前，所以生肖仍属农历" + LUNAR.cnYear(st.lunar.y) + "年的" + animal + "。";
+      }
+    }
+    zodiac.textContent = text;
+  }
+
+  function bindFinder() {
+    var form = document.getElementById("finder");
+    if (!form) return;
+    var yearSel = document.getElementById("birth-year");
+    var monthSel = document.getElementById("birth-month");
+    var daySel = document.getElementById("birth-day");
+
+    if (!LUNAR) {
+      monthSel.innerHTML = legacyMonthOptions(12);
+      daySel.innerHTML = legacyDayOptions(12, 9);
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        location.hash = "#/" + findSign(Number(monthSel.value), Number(daySel.value));
+      });
+      return;
+    }
+
+    ensureFinderState();
+    paintFinderControls();
+
+    // 读出当前下拉框的值。若新选的年份让原来的月份或日期不存在（例如没有闰月、当月没有三十），
+    // 就改到最接近的有效日期，并用一句白话说明。
+    function readControls() {
+      var st = finderState;
+      var y = Number(yearSel.value);
+      var d = Number(daySel.value);
+      var note = "";
+      if (st.cal === "lunar") {
+        var mk = parseLunarMonthKey(monthSel.value);
+        var leap = mk.leap;
+        if (leap && LUNAR.lunarMonthDays(y, mk.month, true) === 0) {
+          leap = false;
+          note = "农历" + LUNAR.cnYear(y) + "年没有" + LUNAR.lunarMonthLabel(mk.month, true) + "，已改为" + LUNAR.lunarMonthLabel(mk.month, false) + "。";
+        }
+        var max = LUNAR.lunarMonthDays(y, mk.month, leap);
+        if (d > max) {
+          note += (note ? "" : "") + "农历" + LUNAR.cnYear(y) + "年" + LUNAR.lunarMonthLabel(mk.month, leap) + "只有" + LUNAR.lunarDayLabel(max) + "，已改为" + LUNAR.lunarDayLabel(max) + "。";
+          d = max;
+        }
+        var solar = LUNAR.lunarToSolar(y, mk.month, d, leap);
+        if (!solar) return null;
+        st.lunar = { y: y, m: mk.month, d: d, leap: leap };
+        st.solar = solar;
+      } else {
+        var m = Number(monthSel.value);
+        var smax = LUNAR.solarDaysInMonth(y, m);
+        if (d > smax) {
+          note = "公历 " + y + " 年 " + m + " 月只有 " + smax + " 天，已改为 " + smax + " 日。";
+          d = smax;
+        }
+        var lunar = LUNAR.solarToLunar(y, m, d);
+        if (!lunar) return null;
+        st.solar = { y: y, m: m, d: d };
+        st.lunar = lunar;
+      }
+      return note;
+    }
+
+    function onFieldChange() {
+      var note = readControls();
+      if (note === null) {
+        paintFinderEcho("这个日期不在可换算的范围里，请重新选一下年月日。");
+        return;
+      }
+      paintFinderControls(note);
+    }
+    yearSel.addEventListener("change", onFieldChange);
+    monthSel.addEventListener("change", onFieldChange);
+    daySel.addEventListener("change", onFieldChange);
+
+    function switchCal(next) {
+      if (next !== "solar" && next !== "lunar") return;
+      if (finderState.cal === next) return;
+      finderState.cal = next;
+      // 切换历法时保留同一天，只换一种写法
+      paintFinderControls("已换成" + (next === "lunar" ? "农历" : "公历") + "写法，还是同一天。");
+    }
+
+    var switchBox = form.querySelector(".cal-switch");
+    switchBox.addEventListener("click", function (event) {
+      var btn = event.target.closest(".cal-opt");
+      if (btn) switchCal(btn.getAttribute("data-cal"));
+    });
+    switchBox.addEventListener("keydown", function (event) {
+      if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].indexOf(event.key) === -1) return;
+      event.preventDefault();
+      var next = finderState.cal === "solar" ? "lunar" : "solar";
+      switchCal(next);
+      var target = switchBox.querySelector('.cal-opt[data-cal="' + next + '"]');
+      if (target) target.focus();
+    });
+
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var note = readControls();
+      if (note === null) {
+        paintFinderEcho("这个日期不在可换算的范围里，请重新选一下年月日。");
+        return;
+      }
+      if (note) {
+        paintFinderControls(note + "请确认后再点一次「打开这个星座」。");
+        return;
+      }
+      // 星座一律按换算后的公历月、日判断
+      var id = findSign(finderState.solar.m, finderState.solar.d);
+      location.hash = "#/" + id + birthQuery(finderState.solar);
+    });
+  }
+
+  function legacyMonthOptions(selected) {
     var html = "";
     for (var m = 1; m <= 12; m++) {
       html += '<option value="' + m + '"' + (m === selected ? " selected" : "") + ">" + m + " 月</option>";
@@ -166,7 +462,7 @@
     return html;
   }
 
-  function dayOptions(month, selected) {
+  function legacyDayOptions(month, selected) {
     var max = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
     var html = "";
     for (var d = 1; d <= max; d++) {
@@ -221,36 +517,82 @@
             '<p class="disclaimer-inline">娱乐参考，并非科学预测。请理性看待，并把选择权留在自己手里。</p>' +
           "</div>" +
         "</section>" +
-        '<form class="finder" id="finder">' +
-          "<fieldset>" +
-            "<legend>按生日查找</legend>" +
-            '<div class="finder-row">' +
-              '<label>月份<select id="birth-month" name="month">' + monthOptions(12) + "</select></label>" +
-              '<label>日期<select id="birth-day" name="day">' + dayOptions(12, 9) + "</select></label>" +
-              '<button type="submit">打开这个星座</button>' +
-            "</div>" +
-          "</fieldset>" +
-        "</form>" +
+        finderHtml() +
         '<p class="section-label">十二星座</p>' +
         '<div class="sign-grid">' + cards + "</div>" +
       "</div>";
 
-    var form = document.getElementById("finder");
-    var monthSel = document.getElementById("birth-month");
-    var daySel = document.getElementById("birth-day");
-    monthSel.addEventListener("change", function () {
-      var month = Number(monthSel.value);
-      var prev = Number(daySel.value) || 1;
-      var max = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
-      if (prev > max) prev = max;
-      daySel.innerHTML = dayOptions(month, prev);
-    });
-    form.addEventListener("submit", function (event) {
-      event.preventDefault();
-      var id = findSign(Number(monthSel.value), Number(daySel.value));
-      location.hash = "#/" + id;
-    });
+    bindFinder();
     rise();
+  }
+
+
+  /* ---- 出生年份 · 生肖 ---- */
+  function birthProfile(birth) {
+    if (!birth || !LUNAR) return null;
+    var lunar = LUNAR.solarToLunar(birth.y, birth.m, birth.d);
+    if (!lunar) return null;
+    return {
+      solar: birth,
+      lunar: lunar,
+      animal: LUNAR.zodiacOf(lunar.y),
+      ganzhi: LUNAR.ganzhiOf(lunar.y),
+      beforeNewYear: birth.y !== lunar.y
+    };
+  }
+
+  function birthMatchesSign(sign, birth) {
+    return !!birth && findSign(birth.m, birth.d) === sign.id;
+  }
+
+  function pairContent(sign, animal) {
+    if (!BIRTH_YEAR) return null;
+    var custom = BIRTH_YEAR.pairs[sign.id + ":" + animal];
+    if (custom) return custom;
+    var a = BIRTH_YEAR.animals[animal];
+    var sg = BIRTH_YEAR.signs[sign.id];
+    if (!a || !sg) return null;
+    return {
+      personality: sg.core + "。属" + animal + "的一面则" + a.trait + "。两层叠在一起，" + sg.name + "的你会在" + sg.pace + "之外，多一分属" + animal + "的" + a.gift + "；也要留意" + a.shadow + "。",
+      y2026: a.y2026 + "放在" + sg.name + "身上，这一年的重点会落在" + sg.pace + "：先把最重要的一件事推进，再照顾其余。",
+      y2027: a.y2027 + "对" + sg.name + "来说，明年适合" + sg.soft + "。"
+    };
+  }
+
+  function birthBlockHtml(sign, routeBirth) {
+    var profile = birthMatchesSign(sign, routeBirth) ? birthProfile(routeBirth) : null;
+    if (!profile) {
+      return '<aside class="birth birth-empty" aria-label="出生年份与生肖">' +
+        '<p class="birth-k">出生年份 · 生肖</p>' +
+        '<p class="birth-hint">这里是' + esc(sign.name) + '的通用内容。回到首页，在「按生日查找」里填上出生年月日（公历或农历都可以），就能看到出生年份和生肖带来的性格与运势差异。</p>' +
+        '<a class="birth-link" href="#/">回首页按生日查找</a>' +
+      "</aside>";
+    }
+    var pair = pairContent(sign, profile.animal) || {};
+    var boundary = profile.beforeNewYear
+      ? "这一天在农历" + LUNAR.cnYear(profile.lunar.y + 1) + "年正月初一之前，所以生肖按农历" + LUNAR.cnYear(profile.lunar.y) + "年算，属" + profile.animal + "。"
+      : "生肖按农历年算，以农历正月初一为界，不是公历一月一日。";
+    return '<section class="birth" id="birth-year" aria-labelledby="birth-title">' +
+      '<div class="birth-head">' +
+        '<p class="birth-k" id="birth-title">出生年份 · 生肖</p>' +
+        '<a class="birth-edit" href="#/">换个生日</a>' +
+      "</div>" +
+      '<dl class="birth-facts">' +
+        '<div class="birth-fact"><dt>公历生日</dt><dd>' + esc(profile.solar.y + "年" + profile.solar.m + "月" + profile.solar.d + "日") + "</dd></div>" +
+        '<div class="birth-fact"><dt>农历生日</dt><dd><span class="nowrap">' + esc(LUNAR.cnYear(profile.lunar.y) + "年") + '</span><wbr><span class="nowrap">' + esc(LUNAR.lunarMonthLabel(profile.lunar.m, profile.lunar.leap) + LUNAR.lunarDayLabel(profile.lunar.d)) + "</span></dd></div>" +
+        '<div class="birth-fact birth-fact-animal"><dt>生肖</dt><dd>属' + esc(profile.animal) + ' <span class="birth-gz">' + esc(profile.ganzhi) + "年</span></dd></div>" +
+      "</dl>" +
+      '<p class="birth-boundary">' + esc(boundary) + "</p>" +
+      '<div class="birth-sec">' +
+        '<h3 class="birth-h"><span class="sub-mark" aria-hidden="true"></span>属' + esc(profile.animal) + "的" + esc(sign.name) + " · 性格差异</h3>" +
+        "<p>" + esc(pair.personality || "") + "</p>" +
+      "</div>" +
+      '<div class="birth-years">' +
+        '<div class="birth-year"><h3 class="birth-h"><span class="sub-mark" aria-hidden="true"></span>二〇二六年 · 丙午马年</h3><p>' + esc(pair.y2026 || "") + "</p></div>" +
+        '<div class="birth-year"><h3 class="birth-h"><span class="sub-mark" aria-hidden="true"></span>二〇二七年 · 丁未羊年</h3><p>' + esc(pair.y2027 || "") + "</p></div>" +
+      "</div>" +
+      '<p class="birth-note">生肖叠在星座上的说法，只是一种帮你看见自己的角度，娱乐参考，并非科学预测。</p>' +
+    "</section>";
   }
 
   function panelHtml(sign, catId) {
@@ -298,6 +640,7 @@
           '<div class="lucky-item"><span class="lucky-num">' + esc(sign.luckyNumber) + '</span><span class="k">幸运数字</span></div>' +
           '<div class="lucky-advice"><span class="k">开运建议</span><p>' + esc(sign.luckyAdvice) + "</p></div>" +
         "</section>" +
+        birthBlockHtml(sign, currentBirth) +
         '<div class="tablist-wrap">' + tabsHtml(sign, catId) + "</div>" +
         '<div id="panel-slot">' + panelHtml(sign, catId) + "</div>" +
         '<nav class="pager" aria-label="相邻星座">' +
@@ -317,7 +660,7 @@
     list.addEventListener("click", function (event) {
       var button = event.target.closest("button[data-cat]");
       if (!button) return;
-      location.hash = "#/" + sign.id + "/" + button.getAttribute("data-cat");
+      location.hash = "#/" + sign.id + "/" + button.getAttribute("data-cat") + birthQuery(currentBirth);
     });
     list.addEventListener("keydown", function (event) {
       var keys = ["ArrowRight", "ArrowLeft", "Home", "End"];
@@ -331,7 +674,7 @@
       if (event.key === "Home") index = 0;
       if (event.key === "End") index = buttons.length - 1;
       buttons[index].focus();
-      location.hash = "#/" + sign.id + "/" + buttons[index].getAttribute("data-cat");
+      location.hash = "#/" + sign.id + "/" + buttons[index].getAttribute("data-cat") + birthQuery(currentBirth);
     });
   }
 
@@ -397,7 +740,8 @@
     var currentLink = null;
     for (var i = 0; i < links.length; i++) {
       var id = links[i].getAttribute("data-id");
-      links[i].setAttribute("href", onSign ? "#/" + id + "/" + route.cat : "#/" + id);
+      var keep = onSign && id === route.id ? birthQuery(route.birth) : "";
+      links[i].setAttribute("href", (onSign ? "#/" + id + "/" + route.cat : "#/" + id) + keep);
       if (onSign && id === route.id) {
         links[i].setAttribute("aria-current", "page");
         currentLink = links[i];
@@ -426,8 +770,24 @@
 
   function render() {
     var next = parseRoute();
-    var tabOnly = current && next.view === "sign" && current.view === "sign" && current.id === next.id && current.cat !== next.cat && document.getElementById("panel-slot");
+    var sameBirth = current && sameSolar(current.birth, next.birth) || (current && !current.birth && !next.birth);
+    var tabOnly = current && next.view === "sign" && current.view === "sign" && current.id === next.id && current.cat !== next.cat && sameBirth && document.getElementById("panel-slot");
     current = next;
+    if (next.view === "sign") {
+      currentBirth = birthMatchesSign(byId(next.id), next.birth) ? next.birth : null;
+      if (currentBirth && LUNAR) {
+        var fst = ensureFinderState();
+        fst.solar = { y: currentBirth.y, m: currentBirth.m, d: currentBirth.d };
+        fst.lunar = LUNAR.solarToLunar(currentBirth.y, currentBirth.m, currentBirth.d);
+      }
+    } else {
+      currentBirth = null;
+      if (next.birth && LUNAR) {
+        var st = ensureFinderState();
+        st.solar = next.birth;
+        st.lunar = LUNAR.solarToLunar(next.birth.y, next.birth.m, next.birth.d);
+      }
+    }
     document.title = titleFor(next);
     if (tabOnly) {
       paintPanel(byId(next.id), next.cat);
